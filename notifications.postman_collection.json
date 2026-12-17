@@ -1,0 +1,273 @@
+{
+  "info": {
+    "name": "Order Notifications API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run the collection in order. The create requests save their IDs in collection variables for processing and listing.\n\nFrom the project folder, start this PowerShell test instance. It succeeds for EMAIL and rejects SMS with a fixed failure reason. The collection targets port 3001 by default.\n\n```powershell\n@'\nconst { createApp } = require('./src/app');\n\ncreateApp({\n  async sendNotification(notification) {\n    if (notification.channel === 'SMS') {\n      throw new Error('Simulated SMS delivery failure');\n    }\n  },\n}).listen(3001, '127.0.0.1', () => {\n  console.log('Postman test API listening at http://127.0.0.1:3001');\n});\n'@ | node\n```"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:3001",
+      "type": "string"
+    },
+    {
+      "key": "emailId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "smsId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "expectedFailureReason",
+      "value": "Simulated SMS delivery failure",
+      "type": "string"
+    },
+    {
+      "key": "returnedFailureReason",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Create EMAIL notification",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"userId\": 101,\n  \"orderId\": \"ORD1001\",\n  \"event\": \"ORDER_PLACED\",\n  \"channel\": \"EMAIL\",\n  \"recipient\": \"rahul@test.com\",\n  \"message\": \"Hi Rahul, your order ORD1001 has been placed.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/notifications"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.unset('emailId');",
+              "pm.test('Creates a PENDING EMAIL notification and captures its ID', function () {",
+              "    pm.response.to.have.status(201);",
+              "    const notification = pm.response.json();",
+              "    pm.expect(notification.status).to.equal('PENDING');",
+              "    pm.expect(notification.channel).to.equal('EMAIL');",
+              "    pm.expect(notification.recipient).to.equal('rahul@test.com');",
+              "    pm.expect(notification.id).to.be.a('string').and.not.empty;",
+              "    pm.collectionVariables.set('emailId', notification.id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Process EMAIL successfully",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/notifications/{{emailId}}/process"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Processes the EMAIL notification to SENT', function () {",
+              "    pm.response.to.have.status(200);",
+              "    const notification = pm.response.json();",
+              "    pm.expect(notification.id).to.equal(pm.collectionVariables.get('emailId'));",
+              "    pm.expect(notification.status).to.equal('SENT');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reject duplicate EMAIL processing",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/notifications/{{emailId}}/process"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Rejects duplicate processing with HTTP 409', function () {",
+              "    pm.response.to.have.status(409);",
+              "    pm.expect(pm.response.json().error).to.equal('Notification can only be processed while pending');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List and verify stored SENT notification",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/notifications?userId=101&channel=EMAIL&status=SENT&page=1&limit=1"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Returns the stored SENT notification', function () {",
+              "    pm.response.to.have.status(200);",
+              "    const result = pm.response.json();",
+              "    pm.expect(result.page).to.equal(1);",
+              "    pm.expect(result.limit).to.equal(1);",
+              "    pm.expect(result.total).to.be.at.least(1);",
+              "    pm.expect(result.items).to.have.lengthOf(1);",
+              "    const notification = result.items[0];",
+              "    pm.expect(notification.id).to.equal(pm.collectionVariables.get('emailId'));",
+              "    pm.expect(notification.userId).to.equal(101);",
+              "    pm.expect(notification.channel).to.equal('EMAIL');",
+              "    pm.expect(notification.status).to.equal('SENT');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create SMS notification",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"userId\": 101,\n  \"orderId\": \"ORD1001\",\n  \"event\": \"ORDER_PLACED\",\n  \"channel\": \"SMS\",\n  \"recipient\": \"9876543210\",\n  \"message\": \"Hi Rahul, your order ORD1001 has been placed.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/notifications"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.unset('smsId');",
+              "pm.test('Creates a PENDING SMS notification and captures its ID', function () {",
+              "    pm.response.to.have.status(201);",
+              "    const notification = pm.response.json();",
+              "    pm.expect(notification.status).to.equal('PENDING');",
+              "    pm.expect(notification.channel).to.equal('SMS');",
+              "    pm.expect(notification.recipient).to.equal('9876543210');",
+              "    pm.expect(notification.id).to.be.a('string').and.not.empty;",
+              "    pm.collectionVariables.set('smsId', notification.id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Process SMS with simulated delivery failure",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/notifications/{{smsId}}/process"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.unset('returnedFailureReason');",
+              "pm.test('Processes the SMS notification to FAILED with the expected reason', function () {",
+              "    pm.response.to.have.status(200);",
+              "    const notification = pm.response.json();",
+              "    pm.expect(notification.id).to.equal(pm.collectionVariables.get('smsId'));",
+              "    pm.expect(notification.status).to.equal('FAILED');",
+              "    pm.expect(notification.failureReason).to.equal(pm.collectionVariables.get('expectedFailureReason'));",
+              "    pm.collectionVariables.set('returnedFailureReason', notification.failureReason);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reject duplicate SMS processing",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/notifications/{{smsId}}/process"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Rejects duplicate processing with HTTP 409', function () {",
+              "    pm.response.to.have.status(409);",
+              "    pm.expect(pm.response.json().error).to.equal('Notification can only be processed while pending');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List and verify stored FAILED notification",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/notifications?userId=101&channel=SMS&status=FAILED&page=1&limit=1"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Returns the stored FAILED notification', function () {",
+              "    pm.response.to.have.status(200);",
+              "    const result = pm.response.json();",
+              "    pm.expect(result.page).to.equal(1);",
+              "    pm.expect(result.limit).to.equal(1);",
+              "    pm.expect(result.total).to.be.at.least(1);",
+              "    pm.expect(result.items).to.have.lengthOf(1);",
+              "    const notification = result.items[0];",
+              "    pm.expect(notification.id).to.equal(pm.collectionVariables.get('smsId'));",
+              "    pm.expect(notification.userId).to.equal(101);",
+              "    pm.expect(notification.channel).to.equal('SMS');",
+              "    pm.expect(notification.status).to.equal('FAILED');",
+              "    pm.expect(notification.failureReason).to.equal(pm.collectionVariables.get('expectedFailureReason'));",
+              "    pm.expect(notification.failureReason).to.equal(pm.collectionVariables.get('returnedFailureReason'));",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
